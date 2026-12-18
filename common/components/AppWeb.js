@@ -72,7 +72,15 @@ const processAds = (arr) => {
     }
     return shuffled.slice(0, 2);
 };
+// Temporary master switch: set to true to restore the original banners.
+export const ADS_ENABLED = false;
+
 export const AppBanner = (name) => {
+    if (!ADS_ENABLED) {
+        const main = document.querySelector("#main");
+        if (main) main.style.top = "2.5rem";
+        return '';
+    }
     const renderAdTitle = (ad, index) => `
         <div class="text-container"  target-id="${ad.id}">
             <p class="title-text">
