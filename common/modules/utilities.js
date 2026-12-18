@@ -243,40 +243,40 @@ export async function prefetchAndCacheUrls(urlList) {
         console.error('❌ Prefetch failed.', error);
     }
 }
-const updateListCache = {};
-export async function openCachedUrl(url, onUpdate = null) {
-    if (!('caches' in window)) return fetch(url);
-    const cache = await caches.open(CACHE_NAME);
-    const cachedResponse = await cache.match(url);
-    const updateCache = async () => {
-        try {
-            const networkResponse = await fetch(url, { cache: "reload" });
-            if (networkResponse.ok) {
-                if (onUpdate && cachedResponse) {
-                    const oldData = await cachedResponse.clone().json();
-                    const newData = await networkResponse.clone().json();
-                    onUpdate(oldData, newData);
-		    if(!updateListCache[url]){
-		    	updateListCache[url] = setTimeout(() => openCachedUrl(url, onUpdate), 60 * 60 * 1000);
-		    }
-                }
-                await cache.put(url, networkResponse.clone());
-            }
-        } catch (error) {
-            console.log("Background fetch failed:", url);
-        }
-    };
-
-    if (cachedResponse) {
-        updateCache(); 
-        return cachedResponse.clone();
-    } else {
-        const networkResponse = await fetch(url, { cache: "reload" });
-        if (networkResponse.ok) {
-            await cache.put(url, networkResponse.clone());
-        }
-        return networkResponse;
-    }
+// Retain the existing cache namespace; deduplicate refreshes and avoid redundant requests.
+const inFlight=new Map(),refreshed=new Map(),refreshTimers=new Map();
+const FRESH_FOR=10*60*1000,REFRESH_AFTER=60*60*1000;
+const navReload=performance.getEntriesByType?.("navigation")?.[0]?.type==="reload";
+const manualRefreshSeen=new Set();
+const absolute=url=>new URL(url,location.href).href;
+function timestamp(key){if(refreshed.has(key))return refreshed.get(key);try{return Number(localStorage.getItem("khoipa:cache-time:"+key))||0;}catch{return 0;}}
+function stamp(key){const time=Date.now();refreshed.set(key,time);try{localStorage.setItem("khoipa:cache-time:"+key,String(time));}catch{}}
+async function network(key){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+ try{const r=await fetch(key,{signal:controller.signal,cache:"no-cache"});if(!r.ok)throw Error("HTTP "+r.status);return r;}
+ finally{clearTimeout(timer);}
+}
+function fetchOnce(key,cache,previous,onUpdate){
+ if(inFlight.has(key))return inFlight.get(key).then(r=>r.clone());
+ const task=(async()=>{
+  const response=await network(key);
+  if(previous&&onUpdate){try{const [oldData,newData]=await Promise.all([previous.clone().json(),response.clone().json()]);onUpdate(oldData,newData);}catch(error){console.warn("Source comparison failed",key,error);}}
+  if(cache){try{await cache.put(key,response.clone());}catch(error){console.warn("Cache write skipped",key,error);}}
+  stamp(key);return response;
+ })();
+ inFlight.set(key,task);task.finally(()=>inFlight.delete(key)).catch(()=>{});return task.then(r=>r.clone());
+}
+function scheduleRefresh(key,onUpdate){
+ if(!onUpdate||refreshTimers.has(key))return;
+ refreshTimers.set(key,setTimeout(()=>{refreshTimers.delete(key);if(document.visibilityState==="visible")openCachedUrl(key,onUpdate).catch(()=>{});scheduleRefresh(key,onUpdate);},REFRESH_AFTER));
+}
+export async function openCachedUrl(url,onUpdate=null){
+ const key=absolute(url);let cache=null,previous=null;
+ try{if("caches" in window){cache=await caches.open(CACHE_NAME);previous=await cache.match(key);}}catch{}
+ scheduleRefresh(key,onUpdate);
+ const force=navReload&&!manualRefreshSeen.has(key);manualRefreshSeen.add(key);
+ if(previous){if(force||Date.now()-timestamp(key)>FRESH_FOR)fetchOnce(key,cache,previous,onUpdate).catch(error=>console.warn("Using cached source",key,error));return previous;}
+ return fetchOnce(key,cache,null,onUpdate);
 }
 
 export function generateTOC(markdown) {

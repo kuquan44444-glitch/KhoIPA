@@ -1909,3 +1909,5 @@ pre {
  .skeleton-effect-wave,.skeleton-effect-pulse,.skeleton-effect-fade{animation:none!important;}
  html,*{scroll-behavior:auto!important;}
 }
+
+@supports (content-visibility:auto) { #apps-list .app-container {content-visibility:auto;contain-intrinsic-size:auto 120px;} }

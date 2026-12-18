@@ -87,20 +87,24 @@ if ('serviceWorker' in navigator) {
 
     const tinhPhanTram = (soDem, tong) => tong === 0 ? 0 : Math.round((soDem / tong) * 100);
     // fetch Data
-    const sources = await json("./common/assets/json/sources.json");
-    let countSourceRepo = {count: 0, size: 4202000, all:sources?.featured.length +  sources?.other.length }
-    const featuredSources = (await Promise.all(sources.featured.map(async url => {
-        try {
-            const dataRepo =  await fetchSource(url);
-		countSourceRepo.count ++;
-		countSourceRepo.size += getJsonSizeInMemory(dataRepo);
-	        spanLoading.forEach(span => span.textContent = langText["loading"] + `${tinhPhanTram(countSourceRepo.count,countSourceRepo.all)}% (${AppSize(countSourceRepo)})`);
-	    return dataRepo;
-        }
-        catch (e){
-            return null;
-        }
-    }))).filter(Boolean);
+    const sources=await json("./common/assets/json/sources.json");
+    if(!sources||!Array.isArray(sources.featured)||!Array.isArray(sources.other)){
+      spanLoading.forEach(el=>el.textContent="Không thể tải nguồn. Vui lòng tải lại / Unable to load sources. Please reload.");return;
+    }
+    let countSourceRepo={count:0,size:4202000,all:sources.featured.length+sources.other.length};
+    const queue=[];let running=0;
+    function enqueue(url){return new Promise(resolve=>{queue.push({url,resolve});pump();});}
+    function pump(){
+      while(running<6&&queue.length){
+        const {url,resolve}=queue.shift();running++;
+        fetchSource(url).then(data=>{if(data)countSourceRepo.size+=getJsonSizeInMemory(data);resolve(data);})
+        .catch(error=>{console.warn("Source unavailable",url,error);resolve(null);})
+        .finally(()=>{running--;countSourceRepo.count++;spanLoading.forEach(el=>el.textContent=langText["loading"]+`${tinhPhanTram(countSourceRepo.count,countSourceRepo.all)}% (${AppSize(countSourceRepo)})`);pump();});
+      }
+    }
+    const featuredTask=Promise.all(sources.featured.map(enqueue));
+    const otherTask=Promise.all(sources.other.map(enqueue));
+    const featuredSources=(await featuredTask).filter(Boolean);
 
     // Set News
     const jsonNews = featuredSources[0]?.news ?? [];
@@ -140,18 +144,7 @@ if ('serviceWorker' in navigator) {
         });
     }
     else $("#news").remove();
-    const otherSources = (await Promise.all(sources.other.map(async url => {
-        try {
-            const dataRepo =  await fetchSource(url);
-		countSourceRepo.count ++;
-		countSourceRepo.size += getJsonSizeInMemory(dataRepo);
-	        spanLoading.forEach(span => span.textContent = langText["loading"] + `${tinhPhanTram(countSourceRepo.count,countSourceRepo.all)}% (${AppSize(countSourceRepo)})`);
-		return dataRepo;
-        }
-        catch { console.error();
-            return null;
-        }
-    }))).filter(Boolean);
+    const otherSources=(await otherTask).filter(Boolean);
     spanLoading.forEach(span => span.textContent = langText["loading"] + `99% (${AppSize(countSourceRepo)})`);
     const fixYear = (d) => {
         let x = new Date(d),
@@ -176,7 +169,7 @@ if ('serviceWorker' in navigator) {
             app.versionDate = app.versionDate ? fixYear(app.versionDate) : '';
         }
         //const nonBetaApps = source.apps.filter(app => !app.beta);
-        allApps.push(...source.apps);
+        for(const app of source.apps) allApps.push(app);
 	countAllRepo++;
     }
 
@@ -661,7 +654,7 @@ $("#suggestions4").insertAdjacentHTML("beforeend", suggestionsHTML);
         if (currentData.length) {
             currentIndex = 0;
             insertNextBatch();
-            insertScrollButton($("#sources-list"), () => insertNextBatch())
+            // Keep the existing scroll handler for this list.
         } else {
             list.innerHTML = `
     <div class="app-container" style="grid-column: 1 / -1;grid-row: 1 / -1;height: 100%;max-width: none !important; ">

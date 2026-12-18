@@ -1,4 +1,4 @@
-import { bindPanelGesture } from "../modules/motion.js";
+import { bindPanelGesture, rememberHomeScroll, restoreHomeScroll } from "../modules/motion.js";
 import { base64Convert } from "../modules/constants.js";
 import {$, isValidHTTPURL, open, setTintColor, showUIAlert, 
 insertSpaceInSnakeString, insertSpaceInCamelString, formatString, json, formatVersionDate, 
@@ -10,6 +10,8 @@ import { AppHeader, AppSize, AppLoading, checkBeta } from "../components/AppHead
 import { VersionHistoryItem } from "../components/VersionHistoryItem.js";
 
 export const openPanel = async(jsons, bundleId, dir = '.', direction = "", ID = "modal-popup", dataset = "list") => {
+    rememberHomeScroll();
+    let textDescription = "";
     const [knownPrivacyPermissions,knownEntitlements,legacyPermissions] = direction === "bottom"
       ? await Promise.all(["privacy","entitlements","legacy-permissions"].map(name=>json(dir+"/common/assets/json/"+name+".json")))
       : [{},{},{}];
@@ -268,7 +270,7 @@ bottomPanel.id = ID;
         // Description
         const previewDescription = preview.querySelector("#description");
         //previewDescription.innerHTML = formatString(app.localizedDescription);
-    	window.textDescription = app.localizedDescription;
+    	textDescription = app.localizedDescription;
         //if (previewDescription.scrollHeight > previewDescription.clientHeight) previewDescription.insertAdjacentHTML("beforeend", MoreButton(tintColor));
         //if (!app.screenshots && !app.screenshotURLs && !app.localizedDescription) preview.remove();
         // 
@@ -507,7 +509,7 @@ bottomPanel.id = ID;
 	    previewSubtitle.innerHTML += ` Requires iOS ${appInfo?.minimumOsVersion} or later`;
         }
     	if (needPreview &&appInfo?.description){
-    		window.textDescription = appInfo.description;
+    		textDescription = appInfo.description;
     		if(!appInfo.languageCodesISO2A.includes(langCode.toUpperCase())){
 		     const newDecription = await translateTo(appInfo.description);
     		     if(newDecription) {
@@ -567,10 +569,19 @@ bottomPanel.id = ID;
     function closePanel() {
         bottomPanel.classList.remove("show");
         const remainingOpenPanels = document.querySelectorAll(".panel.show");
+        if(window._currentClickHandler===handleGlobalClick){
+          document.removeEventListener("click",handleGlobalClick);
+          const previous=[...remainingOpenPanels].at(-1);
+          window._currentClickHandler=previous?._khoipaClickHandler||null;
+          window.translateText=previous?._khoipaTranslate;
+          if(window._currentClickHandler)document.addEventListener("click",window._currentClickHandler);
+        }
 	 if (remainingOpenPanels.length === 0) {
 	    oldTargetPage = ["page-home"];
 	    activateNavLink(oldTargetPage[oldTargetPage.length-1]);
             document.body.classList.remove('no-scroll');
+            restoreHomeScroll();
+            if(window.isPWA&&typeof PullToRefresh!=="undefined")window.refresher=PullToRefresh.init(window.refreshConfig);
         }else if (bottomPanel.id === 'apps-popup-all' || bottomPanel.id === 'popup-all-news' ||bottomPanel.id === 'sources-popup-all') {
             //remainingOpenPanels.forEach(panel => panel.classList.remove("show"));
             //document.body.classList.remove('no-scroll');
@@ -615,6 +626,8 @@ function handleGlobalClick({ target }) {
     if (window._currentClickHandler) {
         document.removeEventListener("click", window._currentClickHandler);
     }
+    bottomPanel._khoipaClickHandler=handleGlobalClick;
+    bottomPanel._khoipaTranslate=window.translateText;
     window._currentClickHandler = handleGlobalClick;
     document.addEventListener("click", window._currentClickHandler);
 

@@ -2,13 +2,15 @@
 const tabs=new Map();
 let active="page-home",busy=false,pending=null,homeY=0;
 const panels=()=>[...document.querySelectorAll(".panel.show")];
+export function rememberHomeScroll(){if(!panels().length)homeY=window.scrollY;}
+export function restoreHomeScroll(){window.scrollTo({top:homeY,behavior:"instant"});}
 const reduce=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function select(target){document.querySelectorAll(".nav-link").forEach(link=>link.classList.toggle("active",link.dataset.target===target));}
 function save(extra){
  const nodes=panels();
  if(!nodes.length)homeY=window.scrollY;
  const scrolls=nodes.map(panel=>[...panel.querySelectorAll(".panel-content,#screenshots,.horizontal-scroll")].map(el=>[el,el.scrollTop,el.scrollLeft]));
- const state={nodes,scrolls,stack:[...(window.oldTargetPage||["page-home"])],handler:window._currentClickHandler,translate:window.translateText,extra:extra?.()};
+ const state={nodes,scrolls,url:location.href,stack:[...(window.oldTargetPage||["page-home"])],handler:window._currentClickHandler,translate:window.translateText,extra:extra?.()};
  if(state.handler)document.removeEventListener("click",state.handler);
  window._currentClickHandler=null;
  nodes.forEach(n=>n.remove());
@@ -17,22 +19,26 @@ function save(extra){
 }
 function restore(state,extra){
  if(state){
-  extra?.(state.extra);window.oldTargetPage=[...state.stack];state.nodes.forEach(n=>document.body.append(n));
+  extra?.(state.extra);history.replaceState({},'',state.url);window.oldTargetPage=[...state.stack];state.nodes.forEach(n=>document.body.append(n));
   state.scrolls.forEach(items=>items.forEach(([el,y,x])=>{el.scrollTop=y;el.scrollLeft=x;}));
   window.translateText=state.translate;
   if(state.handler&&state.nodes.length){window._currentClickHandler=state.handler;document.addEventListener("click",state.handler);}
- }else window.oldTargetPage=["page-home"];
+ }else {window.oldTargetPage=["page-home"];const url=new URL(location.href);url.searchParams.delete('bundleID');url.searchParams.delete('note');history.replaceState({},'',url);}
  const nodes=panels();document.body.classList.toggle("no-scroll",!!nodes.length);
  window.refresher?.destroy?.();
  if(!nodes.length&&window.isPWA&&typeof PullToRefresh!=="undefined")window.refresher=PullToRefresh.init(window.refreshConfig);
- if(!nodes.length)window.scrollTo({top:homeY,behavior:"instant"});
+ if(!nodes.length)restoreHomeScroll();
  const el=nodes.at(-1)||document.getElementById("main");
  if(el&&!reduce())el.animate?.([{opacity:.88},{opacity:1}],{duration:180,easing:"ease-out"});
 }
 export async function switchPersistentTab(target,build,saveExtra,restoreExtra){
  pending={target,build,saveExtra,restoreExtra};if(busy)return;busy=true;
  try{while(pending){const job=pending;pending=null;
-  if(job.target===active&&(active==="page-home"? !panels().length:panels().length))continue;
+  if(job.target===active){
+   if(active==="page-home"&&panels().length){save(job.saveExtra);restore(null,job.restoreExtra);select(active);}
+   else if(active!=="page-home"&&!panels().length){await job.build(active);select(active);}
+   continue;
+  }
   tabs.set(active,save(job.saveExtra));active=job.target;
   const state=tabs.get(active);tabs.delete(active);restore(state,job.restoreExtra);
   if(!state?.nodes.length&&active!=="page-home")await job.build(active);
