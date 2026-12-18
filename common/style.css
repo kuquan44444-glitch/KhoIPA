@@ -1896,3 +1896,16 @@ pre {
 .horizontal-scroll::-webkit-scrollbar {
     display: none; 
 }
+/* Composited, iOS-inspired motion; respect native scrolling. */
+.panel {transition:transform 360ms cubic-bezier(.22,.82,.24,1);}
+.panel:not(.show){pointer-events:none;}
+.no-scroll{touch-action:auto;}
+.panel-content{overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;}
+.nav-link{transition:color 160ms ease,transform 180ms cubic-bezier(.2,.8,.2,1);will-change:auto;}
+.nav-link:active{transform:scale(.94);}
+.app-header-link:active .app-header{opacity:.78;}
+@media(prefers-reduced-motion:reduce){
+ .panel,.nav-link,.bottom-nav-glass{transition-duration:.01ms!important;animation-duration:.01ms!important;}
+ .skeleton-effect-wave,.skeleton-effect-pulse,.skeleton-effect-fade{animation:none!important;}
+ html,*{scroll-behavior:auto!important;}
+}

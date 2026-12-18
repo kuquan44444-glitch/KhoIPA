@@ -1,3 +1,4 @@
+import { switchPersistentTab } from "../common/modules/motion.js";
 import {
     sourceURL,
     noteURL,
@@ -210,40 +211,20 @@ main(json => {
             executeNews('./note/' + url, title);
         }
     }
-    document.querySelectorAll(".nav-link").forEach(link => {
-        link.addEventListener("click", async () => {
-        // Thêm hiệu ứng haptic nhẹ (nếu được hỗ trợ)
-        if (window.navigator && window.navigator.vibrate) {
-            window.navigator.vibrate(10);
-        }
-        // Animation bounce nhẹ
-        link.style.animation = 'springBounce 0.4s cubic-bezier(0.2, 0.9, 0.4, 1.1)';
-        setTimeout(() => {link.style.animation = '';}, 400);
-        setTimeout(() => {
-            link.style.animation = '';
-        }, 400);
-            const target = link.dataset.target;
-            if (target == window.oldTargetPage[oldTargetPage.length-1]) return;
-	    activateNavLink(target); 
-            if (target == 'page-source') {
-                await installSourceAlert.present();
-		oldTargetPage.pop();
-	        activateNavLink(oldTargetPage[oldTargetPage.length-1]);
-            }
-            else if (target == 'page-library') {
-                await openPanel('<div id="apps-list"></div>', `<p>${json.name}</p>`, '..', "side", "apps-popup-all");
-                addAppList(json);
-            }
-            else if (target == 'page-news' && json.news.length) {
-                const html = `<div id="news" class="section grid_news">${json.news.map(item =>NewsItem(item, false)).join('')}</div>`;
-                openPanel(html, `<p>${langText['allnews']}</p>`, '..', "side", "popup-all-news");
-            }
-            else {
-                document.querySelectorAll(".panel.show").forEach(l => l.classList.remove("show"));
-                document.body.classList.remove('no-scroll');
-                isPWA && (refresher = PullToRefresh.init(refreshConfig));
-            }
+    document.querySelectorAll(".nav-link").forEach(link=>{
+      link.addEventListener("click",async()=>{
+        const target=link.dataset.target;
+        if(target==="page-source"){await installSourceAlert.present();return;}
+        await switchPersistentTab(target,async tab=>{
+          activateNavLink(tab);
+          if(tab==="page-library"){
+            await openPanel('<div id="apps-list"></div>',`<p>${json.name}</p>`,'..',"side","apps-popup-all");addAppList(json);
+          }else if(tab==="page-news"){
+            const html=`<div id="news" class="section grid_news">${(json.news||[]).map(item=>NewsItem(item,false)).join('')}</div>`;
+            await openPanel(html,`<p>${langText['allnews']}</p>`,'..',"side","popup-all-news");
+          }
         });
+      });
     });
     // 
     // About

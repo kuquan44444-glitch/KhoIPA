@@ -83,7 +83,7 @@ if(sourceURL.includes("KhoIPA/main/upload/repo")){
         setApps(json.apps);
         callback(json);
         // loaded();
-        waitForAllImagesToLoad();
+        loaded(); // Images must not block source navigation.
     }).catch(error => {
         alert(error);
         open(`${fallbackURL}?source=${base64Convert(sourceURL)}`);

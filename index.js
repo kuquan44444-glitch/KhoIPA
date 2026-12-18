@@ -1,3 +1,4 @@
+import { switchPersistentTab } from "./common/modules/motion.js";
 import {
     urlSearchParams,
     sourceURL,
@@ -102,7 +103,7 @@ if ('serviceWorker' in navigator) {
     }))).filter(Boolean);
 
     // Set News
-    const jsonNews = featuredSources[0].news;
+    const jsonNews = featuredSources[0]?.news ?? [];
     let jsonNewsUrl = [];
     if (jsonNews && jsonNews.length >= 1) {
         // Sort news in decending order of date (latest first)
@@ -594,41 +595,19 @@ $("#suggestions4").insertAdjacentHTML("beforeend", suggestionsHTML);
         	openPanel(sourceTarget, bundleId, ".", "bottom");
 	}
     });
-    document.querySelectorAll(".nav-link").forEach(link => {
-        link.addEventListener("click", async () => {
-            if (window.navigator && window.navigator.vibrate) {
-                window.navigator.vibrate(10);
-            }
-            link.style.animation = 'springBounce 0.4s cubic-bezier(0.2, 0.9, 0.4, 1.1)';
-            setTimeout(() => {
-                link.style.animation = '';
-            }, 400);
-
-            const target = link.dataset.target;
-            if (target == window.oldTargetPage[oldTargetPage.length - 1]) return;
-            activateNavLink(target);
-            if (target == 'page-source') {
-                await openPanel('<div id="sources-list"></div>', `<p>${langText['allrepo']}</p>`, '.', "side", "sources-popup-all");
-                currentIndex = 0;
-                currentData=allSources;
-                await insertSearchBox();
-                insertNextBatch();
-                insertScrollButton($("#sources-list"), () => insertNextBatch());
-            } else if (target == 'page-library') {
-                await openPanel('<div id="apps-list"></div>', `<p>${langText['allapps']}</p>`, '.', "side", "apps-popup-all");
-                addAppList({
-                    apps: allApps
-                }, 20);
-            } else if (target == 'page-news') {
-                const html = `<div id="news" class="section grid_news">${jsonNews.map(item =>NewsItem(item, true)).join('')}</div>`;
-                openPanel(html, `<p>${langText["allnews"]} (${jsonNews.length})</p>`, '.', "side", "popup-all-news");
-            } else {
-                document.querySelectorAll(".panel.show").forEach(l => l.classList.remove("show"));
-                document.body.classList.remove('no-scroll');
-                isPWA && (refresher = PullToRefresh.init(refreshConfig));
-
-            }
-        });
+    document.querySelectorAll(".nav-link").forEach(link=>{
+      link.addEventListener("click",()=>switchPersistentTab(link.dataset.target,async target=>{
+        activateNavLink(target);
+        if(target==="page-source"){
+          await openPanel('<div id="sources-list"></div>',`<p>${langText['allrepo']}</p>`,'.',"side","sources-popup-all");
+          currentIndex=0;currentData=allSources;insertSearchBox();insertNextBatch();insertScrollButton($("#sources-list"),insertNextBatch);
+        }else if(target==="page-library"){
+          await openPanel('<div id="apps-list"></div>',`<p>${langText['allapps']}</p>`,'.',"side","apps-popup-all");addAppList({apps:allApps},20);
+        }else if(target==="page-news"){
+          const html=`<div id="news" class="section grid_news">${jsonNews.map(item=>NewsItem(item,true)).join('')}</div>`;
+          await openPanel(html,`<p>${langText["allnews"]} (${jsonNews.length})</p>`,'.',"side","popup-all-news");
+        }
+      },()=>({currentIndex,currentData}),state=>{if(state){currentIndex=state.currentIndex;currentData=state.currentData;}}));
     });
 
     function executeNews(url, title, id = 'news-popup-content') {
@@ -751,9 +730,7 @@ $("#suggestions4").insertAdjacentHTML("beforeend", suggestionsHTML);
     }
 
     function insertNextBatch() {
-        if (currentData.length === 0) {
-            currentData = allSources;
-        }
+        if(currentData.length===0||currentIndex>=currentData.length)return;
         const nextBatch = currentData.slice(currentIndex, currentIndex + ITEMS_PER_PAGE);
         for (const source of nextBatch) {
             insertSource(source);

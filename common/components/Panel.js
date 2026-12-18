@@ -1,3 +1,4 @@
+import { bindPanelGesture } from "../modules/motion.js";
 import { base64Convert } from "../modules/constants.js";
 import {$, isValidHTTPURL, open, setTintColor, showUIAlert, 
 insertSpaceInSnakeString, insertSpaceInCamelString, formatString, json, formatVersionDate, 
@@ -9,9 +10,9 @@ import { AppHeader, AppSize, AppLoading, checkBeta } from "../components/AppHead
 import { VersionHistoryItem } from "../components/VersionHistoryItem.js";
 
 export const openPanel = async(jsons, bundleId, dir = '.', direction = "", ID = "modal-popup", dataset = "list") => {
-    const knownPrivacyPermissions = await json(dir + "/common/assets/json/privacy.json");
-    const knownEntitlements = await json(dir + "/common/assets/json/entitlements.json");
-    const legacyPermissions = await json(dir + "/common/assets/json/legacy-permissions.json");
+    const [knownPrivacyPermissions,knownEntitlements,legacyPermissions] = direction === "bottom"
+      ? await Promise.all(["privacy","entitlements","legacy-permissions"].map(name=>json(dir+"/common/assets/json/"+name+".json")))
+      : [{},{},{}];
     const updateBundleID = (newBundleID) =>{
     	const url = new URL(window.location.href);
 	url.searchParams.set('bundleID', newBundleID);
@@ -458,44 +459,7 @@ bottomPanel.id = ID;
                 }
             });
         });
-        // scroll down to close
-        let startY;
-        let currentY;
-        let isDragging = false;
-        bottomPanel.addEventListener("touchstart", e => {
-            startY = e.touches[0].clientY;
-            isDragging = true;
-            bottomPanel.style.transition = "none";
-        });
-        bottomPanel.addEventListener("touchmove", e => {
-            if (!isDragging) return;
-            currentY = e.touches[0].clientY;
-            let deltaY = currentY - startY;
-            const scrollable = bottomPanel.querySelector('.panel-content');
-            if (scrollable && scrollable.scrollTop > 0) {
-                isDragging = false;
-                return;
-            }
-            if (deltaY > 0) {
-                bottomPanel.style.transform = `translateY(${deltaY}px)`;
-            }
-        });
-        bottomPanel.addEventListener("touchend", e => {
-            if (!isDragging) return;
-            isDragging = false;
-            let endY = e.changedTouches[0].clientY;
-            let deltaY = endY - startY;
-            bottomPanel.style.transition = "transform 0.4s ease";
-            if (deltaY > 150) {
-                bottomPanel.style.transform = `translateY(100%)`;
-                setTimeout(() => {
-                    bottomPanel.style.transform = "";
-		    closePanel();
-                }, 100);
-            } else {
-                bottomPanel.style.transform = "";
-            }
-        });
+        bindPanelGesture(bottomPanel,"Y",closePanel);
     } else if (direction == "side") {
         bottomPanel.classList.add("panel", direction);
         bottomPanel.innerHTML = `
@@ -518,54 +482,7 @@ bottomPanel.id = ID;
      ${jsons}
   </div>
 `;
-        let startX;
-        let currentX;
-        let isDragging = false;
-	let hasProcessed = false;
-        const dragThreshold = 50; 
-        bottomPanel.addEventListener("touchstart", e => {
-	    const loc = bottomPanel.querySelector("#loc");
-	    if(loc && loc.contains(e.target)) return;
-            startX = e.touches[0].clientX;
-            isDragging = true; 
-            bottomPanel.style.transition = "none"; // Tắt hiệu ứng khi kéo
-        });
-        bottomPanel.addEventListener("touchmove", e => {
-            if (!isDragging) return;
-            currentX = e.touches[0].clientX;
-            let deltaX = currentX - startX;
-            // 1. Chỉ cho phép kéo sang phải (deltaX > 0)
-            if (deltaX > 0) {
-                // 2. Kiểm tra ngưỡng kéo
-                if (deltaX > dragThreshold) {
-                    let translateX = deltaX - dragThreshold;
-                    bottomPanel.style.transform = `translateX(${translateX}px)`;
-                } else {
-                    bottomPanel.style.transform = `translateX(0px)`;
-                }
-            }
-        });
-	
-        bottomPanel.addEventListener("touchend", e => {
-	    if (!isDragging || hasProcessed) return;
-            isDragging = false;
-	    hasProcessed = true;
-            let endX = e.changedTouches[0].clientX;
-            let deltaX = endX - startX;
-            bottomPanel.style.transition = "transform 0.3s ease";
-            if (deltaX > 100) {
-                bottomPanel.style.transform = `translateX(100%)`;
-                setTimeout(() => {
-                    bottomPanel.style.transform = "";
-		    oldTargetPage = [];
-		    closePanel();
-		    hasProcessed = false;
-                }, 300);
-            } else {
-                bottomPanel.style.transform = "";
-		hasProcessed = false;
-            }
-        });
+        bindPanelGesture(bottomPanel,"X",closePanel);
     } else {
         console.log("Preload Panel.")
 	//console.clear();
@@ -668,15 +585,15 @@ bottomPanel.id = ID;
 	}
     }
     // show popup
-    setTimeout(() => bottomPanel.classList.add("show"), 10);//show when everything ready
+    const closeBottom=bottomPanel.querySelector("#back-container");
+    closeBottom?.addEventListener("click",closePanel);
+    document.body.classList.add("no-scroll");
+    window.refresher?.destroy?.();
+    bottomPanel.getBoundingClientRect();
+    bottomPanel.classList.add("show");
     waitForAllImagesToLoad(bottomPanel);
-    document.body.classList.add('no-scroll');
-    refresher.destroy();
-    await getPreview();
-    refreshFsLightbox();
-    // control popup
-    const closeBottom = bottomPanel.querySelector("#back-container");
-    closeBottom.addEventListener("click",closePanel);
+    Promise.resolve().then(getPreview).catch(error=>console.warn("Preview unavailable",error))
+      .finally(()=>{if(bottomPanel.isConnected)refreshFsLightbox();});
 
 // kiểm tra khi click ngoài bottom
 function handleGlobalClick({ target }) {
@@ -757,9 +674,7 @@ export async function addAppList(source, appsPerLoad = 20, ftype=0, enableFiller
     let searchTimer;
     searchBox.addEventListener('input', () => {
         xIcon.style.display = searchBox.value ? 'block' : 'none';
-        filteredApps = [];
-        run();
-	isSearch = true;
+        isSearch = true;
         clearTimeout(searchTimer);
         searchTimer = setTimeout(() => {
             appsContainer.innerHTML = "";
@@ -772,7 +687,7 @@ export async function addAppList(source, appsPerLoad = 20, ftype=0, enableFiller
                 top: Math.max(0, appsContainer.parentElement.offsetTop - 100),
                 behavior: "smooth"
             });
-        }, 500);
+        }, 160);
     });
     filter.querySelectorAll('.category').forEach((el, index) => {
         el.addEventListener('click', () => {
@@ -792,7 +707,7 @@ export async function addAppList(source, appsPerLoad = 20, ftype=0, enableFiller
     searchWrapper.appendChild(xIcon);
     enableFiller && searchWrapper.appendChild(filter);
     appsContainer.before(searchWrapper);
-    searchBox.focus();// focus
+    // Only focus in response to explicit interaction.
     async function run() {
         appsContainer.innerHTML = "";
         appsContainer.classList.add("skeleton-text", "skeleton-effect-wave");
@@ -805,7 +720,7 @@ export async function addAppList(source, appsPerLoad = 20, ftype=0, enableFiller
 
     function loadMoreApps() {
         let dataApps = filterType ? filteredApps.filter(app => app.type === filterType) : (isSearch?filteredApps: filteredApps.filter(app => app.beta === "updated" || app.beta === "new"));
-	if(!dataApps.length && !filterType) {
+	if(!dataApps.length && !filterType && !isSearch) {
 		dataApps = allApps;
 	}
 	totalAppsCount.innerText = `${langText['total']} ${dataApps.length} apps `;
@@ -834,6 +749,8 @@ export async function addAppList(source, appsPerLoad = 20, ftype=0, enableFiller
             return typeof obj === 'object' && obj !== null && Array.isArray(obj.iphone) && obj.iphone.length > 0
         }; //
         let isScreenshot =false;
+        if (!nextApps.length) return;
+        let batchHTML = "";
         nextApps.forEach(app => {
             let html = `
             <div class="app-container">
@@ -865,10 +782,10 @@ export async function addAppList(source, appsPerLoad = 20, ftype=0, enableFiller
                 html += `</div>`;
             }
             html += `</div>`;
-            appsContainer.insertAdjacentHTML("beforeend", html);
+            batchHTML += html;
         });
-        currentIndex += appsPerLoad;
-        waitForAllImagesToLoad(appsContainer);
+        appsContainer.insertAdjacentHTML("beforeend",batchHTML);
+        currentIndex += nextApps.length;
     }
     loadMoreApps();
     insertScrollButton(appsContainer, ()=>loadMoreApps())
@@ -940,13 +857,16 @@ export function insertScrollButton(appsContainer, func, scrollTarget){
     buttonScroll.onmouseout = () => {
         buttonScroll.style.backgroundColor = 'transparent';
     };
-    scrollTarget.addEventListener('scroll', () => {
+    if(scrollTarget._khoipaScrollHandler)scrollTarget.removeEventListener("scroll",scrollTarget._khoipaScrollHandler);
+    let frame=0;
+    const onScroll=()=>{if(frame)return;frame=requestAnimationFrame(()=>{frame=0;
         const scrollTop = scrollTarget === window ? document.documentElement.scrollTop || document.body.scrollTop : scrollTarget.scrollTop;
         const scrollHeight = scrollTarget === window ? document.documentElement.scrollHeight || document.body.scrollHeight : scrollTarget.scrollHeight;
         const clientHeight = scrollTarget === window ? document.documentElement.clientHeight || window.innerHeight : scrollTarget.clientHeight;
         buttonScroll.style.display = scrollTop > scrollThreshold ? 'block' : 'none';
-        if (scrollTop + clientHeight >= scrollHeight - 50) func();
-    });
+        if(scrollTop+clientHeight>=scrollHeight-150)func();});};
+    scrollTarget._khoipaScrollHandler=onScroll;
+    scrollTarget.addEventListener("scroll",onScroll,{passive:true});
 }
 
 
@@ -969,7 +889,7 @@ async function getAppInfoByBundleId(bundleId, retries = 2) {
 	return (data.resultCount > 0 && data.results.length > 0)? data.results[0] : null ;
     } catch (error) {
         if (retries > 0) {
-            return getAppInfoByBundleId(bundleId, langCode, retries - 1);
+            return getAppInfoByBundleId(bundleId, retries - 1);
         }
         console.error(error);
         return null;
