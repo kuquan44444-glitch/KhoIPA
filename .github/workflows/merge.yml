@@ -1,0 +1,57 @@
+name: Merge IPA sources
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - merge.py
+      - sources.txt
+      - .github/workflows/merge.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: khoipa-merged-source-main
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out catalog inputs
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: main
+          fetch-depth: 1
+          sparse-checkout: |
+            merge.py
+            sources.txt
+            merged-source.json
+          sparse-checkout-cone-mode: false
+
+      - name: Generate and validate the source
+        run: |
+          python3 merge.py --report "$RUNNER_TEMP/khoipa-merge-report.json"
+          python3 -m json.tool merged-source.json > /dev/null
+
+      - name: Publish only if changed
+        run: |
+          git add -- merged-source.json
+          if git diff --cached --quiet -- merged-source.json; then
+            echo "Source unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh merged IPA source"
+          # No force push. If another job updated main, retry only a non-conflicting publish.
+          if ! git push origin HEAD:main; then
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
